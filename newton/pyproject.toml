@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "newton_peach"
-version = "0.1.0"
+version = "0.7.1"
 description = "peach_featherstone quadruped dynamics as a Newton 1.9 solver with differentiable steps."
 requires-python = ">=3.12"
 license = "MIT"
