@@ -1,0 +1,4 @@
+mujoco==4.1.0
+mujoco-warp==4.1.0
+numpy
+warp-lang

@@ -1,0 +1,10 @@
+
+# visual studio code
+.vscode/
+
+# library build and results
+build/
+results/
+
+# python3 interpreter compiled bytecode
+__pycache__/
