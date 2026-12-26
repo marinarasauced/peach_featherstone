@@ -180,8 +180,9 @@ namespace support {
      * @param total_mass Mass of the robot in kilograms.
      * @param contact Contact model.
      */
+    template <peach::featherstone::quadruped::StepOptions Options>
     inline float standing_height(
-        const peach::featherstone::quadruped::Model& model,
+        const peach::featherstone::quadruped::BasicModel<Options>& model,
         const float (&home)[peach::featherstone::quadruped::LEGS][3],
         float total_mass,
         const peach::featherstone::contact::HuntCrossley& contact
@@ -205,8 +206,9 @@ namespace support {
     /**
      * @brief Robot state at rest in a home pose, upright at the standing height.
      */
+    template <peach::featherstone::quadruped::StepOptions Options>
     inline peach::featherstone::quadruped::RobotState standing(
-        const peach::featherstone::quadruped::Model& model,
+        const peach::featherstone::quadruped::BasicModel<Options>& model,
         const float (&home)[peach::featherstone::quadruped::LEGS][3],
         float total_mass,
         const peach::featherstone::contact::HuntCrossley& contact
@@ -230,8 +232,9 @@ namespace support {
     /**
      * @brief Go2 state at rest in its home pose, with the default contact model.
      */
+    template <peach::featherstone::quadruped::StepOptions Options>
     inline peach::featherstone::quadruped::RobotState standing(
-        const peach::featherstone::quadruped::Model& model
+        const peach::featherstone::quadruped::BasicModel<Options>& model
     )
     {
         float home[peach::featherstone::quadruped::LEGS][3];

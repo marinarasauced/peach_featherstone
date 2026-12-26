@@ -13,6 +13,7 @@
 
 #include <cmath>
 #include <concepts>
+#include <type_traits>
 
 #include "peach_math/algebra_linear/matrix3.hpp"
 #include "peach_math/algebra_linear/symmetric3.hpp"
@@ -55,7 +56,53 @@ namespace peach::featherstone::quadruped {
 
 
     /**
+     * @brief Compile-time switches controlling optional joint forces in @ref BasicModel::step.
+     */
+    struct StepOptions {
+        bool joint_friction = false;
+        bool joint_stops = false;
+    };
+
+
+    /// Empty tag when compile-time joint friction is disabled.
+    struct NoJointFriction {};
+
+
+    /**
+     * @brief Smooth Coulomb joint friction parameters: -torque * tanh(qd * inverse_velocity).
+     */
+    struct JointFriction {
+        float torque = 0.0f;
+        float velocity = 0.02f;
+        float inverse_velocity = 50.0f;
+
+        __host__ __device__ __forceinline__ static constexpr JointFriction of(
+            float torque,
+            float velocity = 0.02f
+        )
+        {
+            return {torque, velocity, 1.0f / velocity};
+        }
+    };
+
+
+    /// Empty tag when compile-time soft joint stops are disabled.
+    struct NoJointStops {};
+
+
+    /**
+     * @brief Implicit spring-damper stop parameters acting outside joint position limits.
+     */
+    struct JointStops {
+        float stiffness = 0.0f;
+        float damping = 0.0f;
+    };
+
+
+    /**
      * @brief Robot with its rigid bodies, joint limits, and feet.
+     * 
+     * @tparam Options Compile-time switches for optional joint friction and soft joint stops.
      * 
      * @details
      * The gravity is in the world frame in meters per second squared.
@@ -63,14 +110,15 @@ namespace peach::featherstone::quadruped {
      * The inverse foot mass is the inverse of the mass of each foot along the vertical in 1 / kg.
      * It makes the contact implicit in the step, and zero gives the plain contact.
      * The inverse foot mass matrix holds the inverse mass of each foot along every direction of the base frame, for a distance terrain only.
-     * The joint friction is a smooth Coulomb torque in newton meters, -joint_friction tanh(qd / friction_velocity), with the friction velocity in radians per second.
-     * It is implicit in its slope, so that it stays stable near zero velocity, and zero turns it off.
      * The base inverse mass in 1 / kg makes the contact of a sphere on the base implicit.
      * A sphere on a leg uses the inverse mass of the foot of its leg.
-     * The joint stops are a spring in newton meters per radian and a damper in newton meter seconds per radian that act outside the position limits of each joint.
-     * They are implicit in the step, so that stiff stops stay stable, and a zero stiffness turns them off.
+     * When enabled via @p Options, joint friction is a smooth Coulomb torque -torque * tanh(qd / velocity), implicit in its slope,
+     * and joint stops are an implicit spring-damper outside the joint position limits.
      */
-    struct Model {
+    template <StepOptions Options = StepOptions{}>
+    struct BasicModel {
+
+        static constexpr StepOptions options = Options;
 
         Bodies bodies;
         peach::math::Vector3f gravity;
@@ -78,12 +126,70 @@ namespace peach::featherstone::quadruped {
         float foot_radius;
         float foot_inverse_mass[LEGS];
         peach::math::Symmetric3f foot_inverse_mass_matrix[LEGS] = {};
-
-        float joint_friction = 0.0f;
-        float friction_velocity = 0.02f;
         float base_inverse_mass = 0.3f;
-        float joint_stop_stiffness = 0.0f;
-        float joint_stop_damping = 0.0f;
+
+        [[no_unique_address]] std::conditional_t<Options.joint_friction, JointFriction, NoJointFriction> joint_friction{};
+        [[no_unique_address]] std::conditional_t<Options.joint_stops, JointStops, NoJointStops> joint_stops{};
+
+
+        /**
+         * @brief Copies this model to a different compile-time @ref StepOptions instantiation.
+         */
+        template <StepOptions Target>
+        __host__ __device__ BasicModel<Target> with_options() const
+        {
+            BasicModel<Target> out{};
+
+            out.bodies = bodies;
+            out.gravity = gravity;
+            #pragma unroll
+            for (int l = 0; l < LEGS; ++l) {
+                #pragma unroll
+                for (int j = 0; j < 3; ++j) {
+                    out.joint_limits[l][j] = joint_limits[l][j];
+                }
+                out.foot_inverse_mass[l] = foot_inverse_mass[l];
+                out.foot_inverse_mass_matrix[l] = foot_inverse_mass_matrix[l];
+            }
+            out.foot_radius = foot_radius;
+            out.base_inverse_mass = base_inverse_mass;
+            if constexpr (Options.joint_friction && Target.joint_friction) {
+                out.joint_friction = joint_friction;
+            }
+            if constexpr (Options.joint_stops && Target.joint_stops) {
+                out.joint_stops = joint_stops;
+            }
+
+            return out;
+        }
+
+
+        /**
+         * @brief Returns a copy of this model with compile-time smooth Coulomb joint friction enabled.
+         */
+        __host__ __device__ BasicModel<StepOptions{.joint_friction = true, .joint_stops = Options.joint_stops}> with_joint_friction(
+            float torque,
+            float velocity = 0.02f
+        ) const
+        {
+            auto out = with_options<StepOptions{.joint_friction = true, .joint_stops = Options.joint_stops}>();
+            out.joint_friction = JointFriction::of(torque, velocity);
+            return out;
+        }
+
+
+        /**
+         * @brief Returns a copy of this model with compile-time implicit soft joint stops enabled.
+         */
+        __host__ __device__ BasicModel<StepOptions{.joint_friction = Options.joint_friction, .joint_stops = true}> with_joint_stops(
+            float stiffness,
+            float damping
+        ) const
+        {
+            auto out = with_options<StepOptions{.joint_friction = Options.joint_friction, .joint_stops = true}>();
+            out.joint_stops = {stiffness, damping};
+            return out;
+        }
 
 
         /**
@@ -95,13 +201,13 @@ namespace peach::featherstone::quadruped {
          * 
          * @return The model.
          */
-        __host__ __device__ Model with_implicit_contact(
+        __host__ __device__ BasicModel with_implicit_contact(
             const float (&q)[LEGS][3],
             float h,
             float kd
         ) const
         {
-            Model m = *this;
+            BasicModel m = *this;
             foot_inverse_masses(q, h, kd, m.foot_inverse_mass);
 
             return m;
@@ -117,13 +223,13 @@ namespace peach::featherstone::quadruped {
          * 
          * @return The model.
          */
-        __host__ __device__ Model with_implicit_distance_contact(
+        __host__ __device__ BasicModel with_implicit_distance_contact(
             const float (&q)[LEGS][3],
             float h,
             float kd
         ) const
         {
-            Model m = *this;
+            BasicModel m = *this;
             foot_inverse_mass_matrices(q, h, kd, m.foot_inverse_mass_matrix);
 
             #pragma unroll
@@ -464,31 +570,43 @@ namespace peach::featherstone::quadruped {
                     const joint::Torque torque = joint::torque(joint_limits[l][j], joint_command, s.state.q[l][j], qd);
                     const float kd = torque.saturated ? 0.0f : joint_command.kd;
                     float net_torque = torque.tau;
-                    float friction_slope = 0.0f;
+                    float extra_damping = 0.0f;
 
-                    if (joint_friction > 0.0f) {
-                        const float friction_tanh = tanhf(qd / friction_velocity);
+                    if constexpr (Options.joint_friction) {
+                        if (joint_friction.torque > 0.0f) {
+                            const float inv_v = joint_friction.inverse_velocity;
+                            const float scaled = qd * inv_v;
+                            #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 750
+                            const float friction_tanh = __tanhf(scaled);
+                            #else
+                            const float friction_tanh = tanhf(scaled);
+                            #endif
 
-                        net_torque -= joint_friction * friction_tanh;
-                        friction_slope = joint_friction * (1.0f - friction_tanh * friction_tanh) / friction_velocity;
+                            net_torque -= joint_friction.torque * friction_tanh;
+                            extra_damping += joint_friction.torque * (1.0f - friction_tanh * friction_tanh) * inv_v;
+                        }
                     }
 
-                    float stop_gain = 0.0f;
+                    if constexpr (Options.joint_stops) {
+                        if (joint_stops.stiffness > 0.0f) {
+                            const float q = s.state.q[l][j];
+                            const float below = q - joint_limits[l][j].position_lower;
+                            const float above = q - joint_limits[l][j].position_upper;
+                            const float excess = below < 0.0f ? below : (above > 0.0f ? above : 0.0f);
 
-                    if (joint_stop_stiffness > 0.0f) {
-                        const float q = s.state.q[l][j];
-                        const float below = q - joint_limits[l][j].position_lower;
-                        const float above = q - joint_limits[l][j].position_upper;
-                        const float excess = below < 0.0f ? below : (above > 0.0f ? above : 0.0f);
-
-                        if (excess != 0.0f) {
-                            net_torque -= joint_stop_stiffness * (excess + h * qd) + joint_stop_damping * qd;
-                            stop_gain = joint_stop_damping + h * joint_stop_stiffness;
+                            if (excess != 0.0f) {
+                                net_torque -= joint_stops.stiffness * (excess + h * qd) + joint_stops.damping * qd;
+                                extra_damping += joint_stops.damping + h * joint_stops.stiffness;
+                            }
                         }
                     }
 
                     out.torques[l][j] = net_torque;
-                    hd[l][j] = h * (bodies.legs[l].damping[j] + kd + friction_slope + stop_gain);
+                    if constexpr (Options.joint_friction || Options.joint_stops) {
+                        hd[l][j] = h * (bodies.legs[l].damping[j] + kd + extra_damping);
+                    } else {
+                        hd[l][j] = h * (bodies.legs[l].damping[j] + kd);
+                    }
                 }
             }
 
@@ -561,6 +679,16 @@ namespace peach::featherstone::quadruped {
             return mass.factor();
         }
     };
+
+
+    /// Default fast quadruped model with joint friction and soft joint stops compiled out.
+    using Model = BasicModel<StepOptions{}>;
+
+    /// Quadruped model with both smooth Coulomb joint friction and implicit soft joint stops enabled.
+    using FullModel = BasicModel<StepOptions{.joint_friction = true, .joint_stops = true}>;
+
+    static_assert(std::is_trivially_copyable_v<Model>);
+    static_assert(std::is_trivially_copyable_v<FullModel>);
 
 
     /**

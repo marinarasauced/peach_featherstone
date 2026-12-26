@@ -68,8 +68,9 @@ void unpack(
 
 
 /// Returns u^T of the state after one step.
+template <quadruped::StepOptions Options>
 double objective(
-    const quadruped::Model& model,
+    const quadruped::BasicModel<Options>& model,
     const terrain::DistanceField& field,
     const float* x,
     const float* u
@@ -94,8 +95,9 @@ double objective(
 
 
 /// Returns u^T of the state after one step plus the sum over the legs of w_l^T of the contact force of foot l.
+template <quadruped::StepOptions Options>
 double objective_with_feet(
-    const quadruped::Model& model,
+    const quadruped::BasicModel<Options>& model,
     const terrain::DistanceField& field,
     const float* x,
     const float* u,
@@ -131,11 +133,9 @@ TEST(StepAdjoint, StepWithThePlainContactMatchesCentralDifferences)
 {
     support::Generator g(101);
     const Ground ground;
-    quadruped::Model model = go2::dynamics();
-    model.base_inverse_mass = 0.0f;
-    model.joint_friction = 0.3f;
-    model.joint_stop_stiffness = 2000.0f;
-    model.joint_stop_damping = 5.0f;
+    quadruped::Model base = go2::dynamics();
+    base.base_inverse_mass = 0.0f;
+    const auto model = base.with_joint_friction(0.3f).with_joint_stops(2000.0f, 5.0f);
 
     for (int t = 0; t < TRIALS; ++t) {
         quadruped::RobotState s = support::standing(model);
@@ -231,9 +231,9 @@ TEST(StepAdjoint, TheFootForceGradientMatchesCentralDifferences)
 {
     support::Generator g(103);
     const Ground ground;
-    quadruped::Model model = go2::dynamics();
-    model.base_inverse_mass = 0.0f;
-    model.joint_friction = 0.3f;
+    quadruped::Model base = go2::dynamics();
+    base.base_inverse_mass = 0.0f;
+    const auto model = base.with_joint_friction(0.3f);
 
     int active = 0;
 

@@ -161,8 +161,9 @@ namespace peach::featherstone::quadruped::adjoint {
      *
      * @return The state after the step.
      */
+    template <StepOptions Options>
     __host__ __device__ __forceinline__ RobotState step(
-        const Model& model,
+        const BasicModel<Options>& model,
         const RobotState& s,
         const Command& command,
         const terrain::DistanceField& field,
@@ -234,23 +235,33 @@ namespace peach::featherstone::quadruped::adjoint {
                 friction_tanh[l][j] = 0.0f;
                 stop_excess[l][j] = 0.0f;
 
-                if (model.joint_friction > 0.0f) {
-                    const float t = tanhf(qd / model.friction_velocity);
+                if constexpr (Options.joint_friction) {
+                    if (model.joint_friction.torque > 0.0f) {
+                        const float inv_v = model.joint_friction.inverse_velocity;
+                        const float scaled = qd * inv_v;
+                        #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 750
+                        const float t = __tanhf(scaled);
+                        #else
+                        const float t = tanhf(scaled);
+                        #endif
 
-                    friction_tanh[l][j] = t;
-                    net_torque -= model.joint_friction * t;
-                    friction_slope = model.joint_friction * (1.0f - t * t) / model.friction_velocity;
+                        friction_tanh[l][j] = t;
+                        net_torque -= model.joint_friction.torque * t;
+                        friction_slope = model.joint_friction.torque * (1.0f - t * t) * inv_v;
+                    }
                 }
 
-                if (model.joint_stop_stiffness > 0.0f) {
-                    const float below = q - model.joint_limits[l][j].position_lower;
-                    const float above = q - model.joint_limits[l][j].position_upper;
-                    const float excess = below < 0.0f ? below : (above > 0.0f ? above : 0.0f);
+                if constexpr (Options.joint_stops) {
+                    if (model.joint_stops.stiffness > 0.0f) {
+                        const float below = q - model.joint_limits[l][j].position_lower;
+                        const float above = q - model.joint_limits[l][j].position_upper;
+                        const float excess = below < 0.0f ? below : (above > 0.0f ? above : 0.0f);
 
-                    if (excess != 0.0f) {
-                        stop_excess[l][j] = excess;
-                        net_torque -= model.joint_stop_stiffness * (excess + h * qd) + model.joint_stop_damping * qd;
-                        stop_gain = model.joint_stop_damping + h * model.joint_stop_stiffness;
+                        if (excess != 0.0f) {
+                            stop_excess[l][j] = excess;
+                            net_torque -= model.joint_stops.stiffness * (excess + h * qd) + model.joint_stops.damping * qd;
+                            stop_gain = model.joint_stops.damping + h * model.joint_stops.stiffness;
+                        }
                     }
                 }
 
@@ -306,18 +317,22 @@ namespace peach::featherstone::quadruped::adjoint {
 
                 if (!saturated[l][j]) { command_gradient.kd += h * hd_gradient; }
 
-                if (model.joint_friction > 0.0f) {
-                    const float t = friction_tanh[l][j];
-                    const float sech_sq = 1.0f - t * t;
-                    const float v = model.friction_velocity;
+                if constexpr (Options.joint_friction) {
+                    if (model.joint_friction.torque > 0.0f) {
+                        const float t = friction_tanh[l][j];
+                        const float sech_sq = 1.0f - t * t;
+                        const float inv_v = model.joint_friction.inverse_velocity;
 
-                    qd_gradient -= tau_gradient * model.joint_friction * sech_sq / v;
-                    qd_gradient -= h * hd_gradient * 2.0f * model.joint_friction * t * sech_sq / (v * v);
+                        qd_gradient -= tau_gradient * model.joint_friction.torque * sech_sq * inv_v;
+                        qd_gradient -= h * hd_gradient * 2.0f * model.joint_friction.torque * t * sech_sq * (inv_v * inv_v);
+                    }
                 }
 
-                if (stop_excess[l][j] != 0.0f) {
-                    q_gradient -= tau_gradient * model.joint_stop_stiffness;
-                    qd_gradient -= tau_gradient * (h * model.joint_stop_stiffness + model.joint_stop_damping);
+                if constexpr (Options.joint_stops) {
+                    if (stop_excess[l][j] != 0.0f) {
+                        q_gradient -= tau_gradient * model.joint_stops.stiffness;
+                        qd_gradient -= tau_gradient * (h * model.joint_stops.stiffness + model.joint_stops.damping);
+                    }
                 }
             }
         }
@@ -391,8 +406,9 @@ namespace peach::featherstone::quadruped::adjoint {
      *
      * @return The state after the step.
      */
+    template <StepOptions Options>
     __host__ __device__ __forceinline__ RobotState step(
-        const Model& model,
+        const BasicModel<Options>& model,
         const RobotState& s,
         const Command& command,
         const terrain::DistanceField& field,

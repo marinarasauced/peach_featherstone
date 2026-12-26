@@ -8,3 +8,8 @@ results/
 
 # python3 interpreter compiled bytecode
 __pycache__/
+
+# python3 extension build
+newton/build/
+*.egg-info/
+*.so

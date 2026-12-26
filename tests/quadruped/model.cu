@@ -211,10 +211,9 @@ TEST(Model, AJointInsideItsRangeFeelsNoStop)
 
     const quadruped::Step plain = model.step(s, c, GROUND, CONTACT, H);
 
-    model.joint_stop_stiffness = 2000.0f;
-    model.joint_stop_damping = 5.0f;
+    const auto with_stops_model = model.with_joint_stops(2000.0f, 5.0f);
 
-    const quadruped::Step with_stops = model.step(s, c, GROUND, CONTACT, H);
+    const quadruped::Step with_stops = with_stops_model.step(s, c, GROUND, CONTACT, H);
 
     for (int l = 0; l < LEGS; ++l) {
         for (int j = 0; j < 3; ++j) {
@@ -235,10 +234,9 @@ TEST(Model, AJointPastItsUpperStopIsPushedBack)
 
     const quadruped::Step plain = model.step(s, c, GROUND, CONTACT, H);
 
-    model.joint_stop_stiffness = 2000.0f;
-    model.joint_stop_damping = 5.0f;
+    const auto with_stops_model = model.with_joint_stops(2000.0f, 5.0f);
 
-    const quadruped::Step with_stops = model.step(s, c, GROUND, CONTACT, H);
+    const quadruped::Step with_stops = with_stops_model.step(s, c, GROUND, CONTACT, H);
 
     EXPECT_NEAR(with_stops.torques[0][0], plain.torques[0][0] - 200.0f, 1e-3);
     EXPECT_LT(with_stops.next.state.qd[0][0], plain.next.state.qd[0][0]);
@@ -246,12 +244,10 @@ TEST(Model, AJointPastItsUpperStopIsPushedBack)
 
 TEST(Model, TheStopsHoldEveryJointAgainstItsFullMotorTorque)
 {
-    quadruped::Model model = go2::dynamics();
+    const auto model = go2::dynamics().with_joint_stops(2000.0f, 5.0f);
     quadruped::RobotState s = support::standing(model);
     quadruped::Command c = support::hold_home(0.0f, 0.0f);
 
-    model.joint_stop_stiffness = 2000.0f;
-    model.joint_stop_damping = 5.0f;
     s.pose.position.z = 50.0f;
 
     for (int i = 0; i < 12; ++i) {
@@ -286,10 +282,10 @@ TEST(Model, JointFrictionOpposesTheJointVelocity)
 
     const quadruped::Step plain = model.step(s, c, GROUND, CONTACT, H);
 
-    model.joint_friction = 1.0f;
+    const auto with_friction_model = model.with_joint_friction(1.0f);
 
-    const quadruped::Step with_friction = model.step(s, c, GROUND, CONTACT, H);
+    const quadruped::Step with_friction = with_friction_model.step(s, c, GROUND, CONTACT, H);
 
-    EXPECT_NEAR(with_friction.torques[0][1], plain.torques[0][1] - std::tanh(0.5f / model.friction_velocity), 1e-6);
+    EXPECT_NEAR(with_friction.torques[0][1], plain.torques[0][1] - std::tanh(0.5f / with_friction_model.joint_friction.velocity), 1e-6);
     EXPECT_LT(with_friction.next.state.qd[0][1], plain.next.state.qd[0][1]);
 }
