@@ -420,10 +420,14 @@ namespace peach::featherstone {
                 const float scale = 1.0f / sqrtf(1.0f + t.slope_x * t.slope_x + t.slope_y * t.slope_y);
                 const int last_column = static_cast<int>(columns) - 2;
                 const int last_row = static_cast<int>(rows) - 2;
-                const int first_x = max(0, static_cast<int>(floorf((x - b) / spacing - 0.5f)));
-                const int last_x = min(last_column, static_cast<int>(floorf((x + b) / spacing - 0.5f)) + 1);
-                const int first_y = max(0, static_cast<int>(floorf((y - b) / spacing - 0.5f)));
-                const int last_y = min(last_row, static_cast<int>(floorf((y + b) / spacing - 0.5f)) + 1);
+                const int raw_first_x = static_cast<int>(floorf((x - b) / spacing - 0.5f));
+                const int raw_last_x = static_cast<int>(floorf((x + b) / spacing - 0.5f)) + 1;
+                const int raw_first_y = static_cast<int>(floorf((y - b) / spacing - 0.5f));
+                const int raw_last_y = static_cast<int>(floorf((y + b) / spacing - 0.5f)) + 1;
+                const int first_x = raw_first_x > 0 ? raw_first_x : 0;
+                const int last_x = raw_last_x < last_column ? raw_last_x : last_column;
+                const int first_y = raw_first_y > 0 ? raw_first_y : 0;
+                const int last_y = raw_last_y < last_row ? raw_last_y : last_row;
 
                 Wall walls[MAX_WALLS];
                 int count = 0;
@@ -689,6 +693,7 @@ namespace peach::featherstone {
         };
 
 
+#ifdef __CUDACC__
         namespace impl {
 
             /**
@@ -764,6 +769,7 @@ namespace peach::featherstone {
 
             return {{{origin_x, origin_y}, spacing, columns, rows, points_out}, bottom, voxel, voxels_x, voxels_y, layers, distances_out};
         }
+#endif
 
     } // namespace terrain
 
