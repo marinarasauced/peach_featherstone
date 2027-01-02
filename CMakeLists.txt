@@ -104,4 +104,12 @@ if(PEACH_FEATHERSTONE_VERIFICATION)
     PEACH_FEATHERSTONE_VERIFICATION_DIR="${CMAKE_CURRENT_SOURCE_DIR}/verification"
   )
   target_link_libraries(peach_featherstone_verification PRIVATE peach_featherstone::peach_featherstone CUDA::cudart)
+  if(BUILD_TESTING)
+    add_test(
+      NAME peach_featherstone_verification_accuracy
+      COMMAND peach_featherstone_verification
+        --suites accuracy
+        --output "${CMAKE_CURRENT_BINARY_DIR}/verification_test"
+    )
+  endif()
 endif()
